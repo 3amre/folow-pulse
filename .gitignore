@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+
+# SQLite runtime artifacts
+*.db
+*.db-wal
+*.db-shm
+
+# Environment & OS
+.env
+.DS_Store
+Thumbs.db

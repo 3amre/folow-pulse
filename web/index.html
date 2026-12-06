@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FlowPulse — Zero-Dep NetFlow &amp; IPFIX Anomaly SOC</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-logo" viewBox="0 0 36 36" width="32" height="32" aria-hidden="true">
+          <rect x="2" y="2" width="32" height="32" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5"/>
+          <polyline points="6,20 12,20 15,11 19,26 23,15 26,20 30,20" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="19" cy="26" r="2" fill="#f43f5e"/>
+        </svg>
+        <div>
+          <h1>FlowPulse <span class="badge-zero">ZERO-DEP SOC</span></h1>
+          <p class="subtitle">NetFlow / IPFIX Port-Scan, C2 Beacon &amp; Z-Score Telemetry Engine</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="health-pill" id="healthPill">
+          <span class="pulse-dot" id="healthDot"></span>
+          <span id="healthText">Connecting...</span>
+        </div>
+        <div class="action-group">
+          <button class="btn btn-danger" data-sim="port_scan" title="Inject synthetic horizontal/vertical SYN-RST port scan">
+            + Port Scan
+          </button>
+          <button class="btn btn-warn" data-sim="c2_beacon" title="Inject periodic low-jitter C2 beacon callbacks">
+            + C2 Beacon
+          </button>
+          <button class="btn btn-purple" data-sim="volume_spike" title="Inject high-volume exfiltration burst">
+            + Volume Spike
+          </button>
+          <button class="btn btn-primary" id="btnAnalyze" title="Recompute z-scores, entropy, SYN/RST ratio, and IAT variance">
+            Run Analyzer
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div id="toastBanner" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <section class="kpi-grid" aria-label="Key Telemetry Metrics">
+      <article class="kpi-card">
+        <span class="kpi-label">Total NetFlow Records</span>
+        <strong class="kpi-value" id="kpiTotalFlows">--</strong>
+        <span class="kpi-meta" id="kpiProtoSplit">TCP -- / UDP --</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Active Anomalies</span>
+        <strong class="kpi-value accent-crimson" id="kpiTotalAnomalies">--</strong>
+        <span class="kpi-meta" id="kpiSeveritySplit">CRIT -- · HIGH -- · MED --</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Peak Risk Score</span>
+        <strong class="kpi-value accent-amber" id="kpiPeakScore">--</strong>
+        <span class="kpi-meta" id="kpiTopAttacker">Top source: --</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Baseline &amp; Engine Latency</span>
+        <strong class="kpi-value accent-cyan" id="kpiLatency">--</strong>
+        <span class="kpi-meta" id="kpiBaselineMeta">Mean flows/IP: --</span>
+      </article>
+    </section>
+
+    <section class="charts-grid">
+      <article class="panel chart-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Traffic Volume &amp; Anomaly Burst Timeline</h2>
+            <p class="panel-sub">24-bucket time-series (normal flows vs. flagged bursts &amp; throughput line)</p>
+          </div>
+          <div class="chart-legend">
+            <span><i class="swatch swatch-normal"></i>Normal</span>
+            <span><i class="swatch swatch-anom"></i>Anomalous</span>
+            <span><i class="swatch swatch-line"></i>Bytes Trend</span>
+          </div>
+        </div>
+        <div class="svg-wrap" id="timelineChartWrap"></div>
+      </article>
+
+      <article class="panel chart-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Anomaly Signal Scatter</h2>
+            <p class="panel-sub">Statistical signal strength (|z-score| / entropy) vs. risk score</p>
+          </div>
+          <div class="chart-legend">
+            <span><i class="swatch swatch-crit"></i>CRIT</span>
+            <span><i class="swatch swatch-high"></i>HIGH</span>
+            <span><i class="swatch swatch-med"></i>MED</span>
+          </div>
+        </div>
+        <div class="svg-wrap" id="scatterChartWrap"></div>
+      </article>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>Detected Anomalies &amp; Statistical Evidence</h2>
+          <p class="panel-sub">Click any source IP to filter the flow table below</p>
+        </div>
+        <span class="mono-meta" id="lastRunStamp">Last run: --</span>
+      </div>
+      <div id="anomaliesContainer" class="anomaly-grid"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>NetFlow / IPFIX Telemetry Explorer</h2>
+          <p class="panel-sub" id="flowsCountLabel">Showing 0 flows</p>
+        </div>
+        <div class="filter-bar">
+          <input type="text" id="filterSearch" placeholder="Search IP, flags, label..." aria-label="Search flows">
+          <select id="filterProtocol" aria-label="Filter by protocol">
+            <option value="">All Protocols</option>
+            <option value="TCP">TCP</option>
+            <option value="UDP">UDP</option>
+            <option value="ICMP">ICMP</option>
+          </select>
+          <select id="filterLabel" aria-label="Filter by traffic label">
+            <option value="">All Classifications</option>
+            <option value="normal">normal</option>
+            <option value="port_scan">port_scan</option>
+            <option value="c2_beacon">c2_beacon</option>
+            <option value="exfil_spike">exfil_spike</option>
+          </select>
+          <input type="number" id="filterPort" placeholder="Dst port" min="1" max="65535" aria-label="Filter by destination port">
+          <button class="btn btn-ghost" id="btnClearFilters">Clear</button>
+        </div>
+      </div>
+
+      <div class="table-scroll">
+        <table class="flow-table">
+          <thead>
+            <tr>
+              <th>Timestamp (UTC)</th>
+              <th>Source</th>
+              <th>Destination</th>
+              <th>Proto</th>
+              <th>TCP Flags</th>
+              <th class="num">Packets</th>
+              <th class="num">Bytes</th>
+              <th class="num">Duration</th>
+              <th>Label</th>
+            </tr>
+          </thead>
+          <tbody id="flowsTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div id="svgTooltip" class="svg-tooltip hidden"></div>
+  <script src="/js/app.js"></script>
+</body>
+</html>
